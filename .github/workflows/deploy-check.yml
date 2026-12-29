@@ -1,0 +1,33 @@
+# Deploy access check: can a GitHub runner reach the deploy host the way deploy.yml does?
+# Joins the tailnet (when Tailscale secrets are set), SSHes in with the deploy key and checks Docker. Changes nothing.
+name: Deploy access check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    environment: ${{ vars.DEPLOY_ENVIRONMENT || 'alpha' }}
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ vars.DEPLOY_HOST }}
+      USER_: ${{ vars.DEPLOY_USER }}
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+    steps:
+      - if: env.TS_OAUTH_CLIENT_ID != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: SSH setup
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf 'Host target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking yes\n' "$HOST" "$USER_" > ~/.ssh/config
+      - name: Reach the host and check Docker
+        run: ssh -o ConnectTimeout=20 target 'echo "connected to $(hostname)"; docker compose version --short; df -h ${UMOOBI_DATA_DIR:-/srv/umoobi} | tail -1'
