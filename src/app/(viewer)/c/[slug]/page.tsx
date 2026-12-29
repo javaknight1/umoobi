@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { FilmGrid } from "@/components/film/film-card";
 import { Avatar } from "@/components/brand";
 import { FollowButton } from "@/components/social/follow-button";
+import { ImdbLink } from "@/components/social/imdb-link";
 import { ShareButton } from "@/components/social/share-button";
 import { getFilmmakerPage } from "@/lib/films/queries";
 import { hostOf } from "@/lib/vetting/account";
@@ -30,7 +31,7 @@ async function Body({ params }: Pick<PageProps<"/c/[slug]">, "params">) {
   const { slug } = await params;
   const page = await getFilmmakerPage(slug);
   if (!page) notFound();
-  const { account, films } = page;
+  const { account, imdb, films } = page;
   return (
     <div className="grid gap-12">
       <header className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-10">
@@ -51,6 +52,7 @@ async function Body({ params }: Pick<PageProps<"/c/[slug]">, "params">) {
               <Follow accountId={account.id} name={account.display_name} slug={account.slug} />
             </Suspense>
             <ShareButton title={account.display_name} />
+            {imdb ? <ImdbLink link={imdb} /> : null}
           </div>
         </div>
       </header>

@@ -4,8 +4,11 @@ import { Suspense } from "react";
 import { FilmCard } from "@/components/film/film-card";
 import { initials } from "@/components/brand";
 import { FollowButton } from "@/components/social/follow-button";
+import { ImdbLink } from "@/components/social/imdb-link";
 import { ShareButton } from "@/components/social/share-button";
 import { getPerson } from "@/lib/films/queries";
+import { imdbUrl } from "@/lib/imdb";
+import { siteUrl } from "@/lib/site";
 import { isFollowing } from "@/lib/viewer";
 
 export async function generateMetadata({ params }: PageProps<"/p/[slug]">): Promise<Metadata> {
@@ -33,11 +36,26 @@ async function Body({ params }: Pick<PageProps<"/p/[slug]">, "params">) {
   const { slug } = await params;
   const page = await getPerson(slug);
   if (!page) notFound();
-  const { person, films } = page;
+  const { person, imdb, films } = page;
   const roles = [...new Set(films.flatMap((f) => f.roles))];
 
   return (
     <div className="grid gap-14">
+      {imdb?.verified ? (
+        // Tells search engines both pages are the same person.
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Person",
+              name: person.name,
+              url: `${siteUrl}/p/${person.slug}`,
+              sameAs: [imdbUrl(imdb.imdb_id)],
+            }).replace(/</g, "\\u003c"),
+          }}
+        />
+      ) : null}
       <header className="flex flex-col gap-8 sm:flex-row sm:items-center sm:gap-14">
         {person.photo_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -70,6 +88,7 @@ async function Body({ params }: Pick<PageProps<"/p/[slug]">, "params">) {
               <Follow personId={person.id} name={person.name.split(" ")[0]} slug={person.slug} />
             </Suspense>
             <ShareButton title={person.name} />
+            {imdb ? <ImdbLink link={imdb} /> : null}
           </div>
         </div>
       </header>

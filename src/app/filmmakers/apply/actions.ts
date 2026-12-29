@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
+import { IMDB_INVALID, IMDB_TAKEN, parseImdbId } from "@/lib/imdb";
 import { applicationsNeedInvite } from "@/lib/launch";
 import { payments } from "@/lib/payments";
 import { siteUrl } from "@/lib/site";
@@ -28,6 +29,9 @@ export async function saveAbout(_prev: AboutState, form: FormData): Promise<Abou
   const errors: Record<string, string> = {};
   if (!displayName) errors.display_name = "Add the name viewers will see.";
   if (!legalName) errors.legal_name = "Add your legal name, as on your ID.";
+  const imdbInput = clean(form.get("imdb"), 300);
+  const imdbId = imdbInput ? parseImdbId(imdbInput) : null;
+  if (imdbInput && !imdbId) errors.imdb = IMDB_INVALID;
   if (Object.keys(errors).length) return { status: "error", message: "Check the highlighted fields.", fieldErrors: errors };
 
   const fields = {
@@ -62,6 +66,13 @@ export async function saveAbout(_prev: AboutState, form: FormData): Promise<Abou
       else if (error.code !== "23505") return { status: "error", message: "Couldn't save. Try again." };
     }
     if (!saved) return { status: "error", message: "Couldn't save. Try again." };
+  }
+  // The generated type says string, but null removes the link.
+  const { error: imdbError } = await supabase.rpc("set_imdb_link", { p_imdb_id: imdbId as string });
+  if (imdbError) {
+    return imdbError.code === "23505"
+      ? { status: "error", message: "Check the highlighted fields.", fieldErrors: { imdb: IMDB_TAKEN } }
+      : { status: "error", message: "Couldn't save your IMDb page. Try again." };
   }
   redirect("/filmmakers/apply");
 }

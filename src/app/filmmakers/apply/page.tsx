@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Logo } from "@/components/brand";
 import { requireUser } from "@/lib/auth/session";
+import { imdbUrl } from "@/lib/imdb";
 import { applicationsNeedInvite } from "@/lib/launch";
 import { createClient } from "@/lib/supabase/server";
 import { AboutForm } from "./about-form";
@@ -55,6 +56,8 @@ async function Wizard() {
   const user = await requireUser("/filmmakers/apply");
   const supabase = await createClient();
   const { data: account } = await supabase.from("filmmaker_accounts").select("*").eq("owner_id", user.id).maybeSingle();
+  const { data: imdb } = await supabase.from("imdb_links").select("imdb_id").eq("user_id", user.id).maybeSingle();
+  const imdbDefault = imdb ? imdbUrl(imdb.imdb_id) : null;
   const decided = account && account.status !== "applying";
   // New accounts get the database's signup tier (alpha during the alpha and beta, D71).
   const tier = account?.tier ?? (await supabase.rpc("signup_tier")).data ?? "new";
@@ -93,7 +96,7 @@ async function Wizard() {
             <>
               <h2 className="mb-1 font-display text-4xl">About you</h2>
               <p className="mb-6 text-muted">Three steps: about you, an automatic ID and past-work check, and your payout account.</p>
-              <AboutForm defaults={{}} />
+              <AboutForm defaults={{ imdb: imdbDefault }} />
             </>
           ) : step === 2 ? (
             <div className="grid gap-4">
@@ -111,7 +114,7 @@ async function Wizard() {
               <details className="text-sm">
                 <summary className="cursor-pointer text-muted">Edit your details</summary>
                 <div className="mt-4">
-                  <AboutForm defaults={account!} />
+                  <AboutForm defaults={{ ...account!, imdb: imdbDefault }} />
                 </div>
               </details>
             </div>

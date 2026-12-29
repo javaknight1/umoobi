@@ -520,6 +520,30 @@ export type Database = {
           },
         ]
       }
+      imdb_links: {
+        Row: {
+          created_at: string
+          imdb_id: string
+          status: string
+          user_id: string
+          verified_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          imdb_id: string
+          status?: string
+          user_id: string
+          verified_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          imdb_id?: string
+          status?: string
+          user_id?: string
+          verified_at?: string | null
+        }
+        Relationships: []
+      }
       jobs: {
         Row: {
           attempts: number
@@ -1533,6 +1557,20 @@ export type Database = {
       }
       has_beta_invite: { Args: never; Returns: boolean }
       has_role: { Args: { r: string }; Returns: boolean }
+      imdb_for_account: {
+        Args: { p_account: string }
+        Returns: {
+          imdb_id: string
+          verified: boolean
+        }[]
+      }
+      imdb_for_person: {
+        Args: { p_person: string }
+        Returns: {
+          imdb_id: string
+          verified: boolean
+        }[]
+      }
       is_account_member: { Args: { a: string }; Returns: boolean }
       mark_payout_paid: {
         Args: { p_payout: string; p_transfer: string }
@@ -1619,6 +1657,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      set_imdb_link: { Args: { p_imdb_id: string }; Returns: undefined }
       signup_tier: { Args: never; Returns: string }
       staff_account_balances: {
         Args: never

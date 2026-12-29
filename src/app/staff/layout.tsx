@@ -17,6 +17,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: "/staff", label: "Review queue", exact: true },
       { href: "/staff/takedowns", label: "Takedown requests" },
+      { href: "/staff/imdb", label: "IMDb links" },
       { href: "/staff/payouts", label: "Payout holds" },
       { href: "/staff/jobs", label: "Jobs" },
     ],

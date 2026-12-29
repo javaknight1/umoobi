@@ -8,6 +8,7 @@ interface Defaults {
   legal_name?: string | null;
   website?: string | null;
   past_work?: string | null;
+  imdb?: string | null;
 }
 
 export function AboutForm({ defaults }: { defaults: Defaults }) {
@@ -18,11 +19,12 @@ export function AboutForm({ defaults }: { defaults: Defaults }) {
       <Field id="display_name" label="Filmmaker or company name" hint="Shown on your films, e.g. Low Tide Pictures" defaultValue={defaults.display_name} error={err.display_name} />
       <Field id="legal_name" label="Your legal name" hint="As on your ID. Used for the ID check and tax forms, never shown publicly." defaultValue={defaults.legal_name} error={err.legal_name} />
       <Field id="website" label="Website" optional defaultValue={defaults.website} />
+      <Field id="imdb" label="IMDb page" optional hint="Link to your own page, e.g. imdb.com/name/nm0000001. We show it on your public page and check that it's you." defaultValue={defaults.imdb} error={err.imdb} />
       <div className="grid gap-1">
         <label htmlFor="past_work" className="label">
           Past work
         </label>
-        <p className="text-xs text-muted">Links to your films, IMDb, festival pages or trailers. One per line.</p>
+        <p className="text-xs text-muted">Links to your films, festival pages or trailers. One per line.</p>
         <textarea id="past_work" name="past_work" rows={4} defaultValue={defaults.past_work ?? ""} className="field" />
       </div>
       <button disabled={pending} className="btn-primary justify-self-start">

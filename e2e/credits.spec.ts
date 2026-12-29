@@ -55,7 +55,7 @@ test("a filmmaker lists credits with shares that total 100%, and a crew member c
     await crew.getByRole("button", { name: "Claim my page" }).click();
     await expect(crew.getByText("Page claimed. It's yours now.")).toBeVisible();
     await crew.getByLabel("Bio").fill("Editor and colorist.");
-    await crew.getByRole("button", { name: "Save" }).click();
+    await crew.getByRole("button", { name: "Save", exact: true }).click();
     await expect(crew.getByText("Saved.")).toBeVisible();
     await crew.close();
 

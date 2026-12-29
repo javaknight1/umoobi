@@ -3,8 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { MarketingShell } from "@/components/marketing/site-header";
 import { requireUser } from "@/lib/auth/session";
+import { imdbUrl } from "@/lib/imdb";
 import { createClient } from "@/lib/supabase/server";
-import { saveProfile } from "./actions";
+import { saveImdb, saveProfile } from "./actions";
 
 export const metadata: Metadata = { title: "Your page", robots: { index: false } };
 
@@ -23,13 +24,13 @@ export default function ProfileSettingsPage({ searchParams }: PageProps<"/settin
 
 async function Body({ searchParams }: Pick<PageProps<"/settings/profile">, "searchParams">) {
   const user = await requireUser("/settings/profile");
-  const { claimed, claim_error, saved } = await searchParams;
+  const { claimed, claim_error, imdb_error, saved } = await searchParams;
   const supabase = await createClient();
-  const { data: person } = await supabase
-    .from("people")
-    .select("id, slug, name, bio, photo_url")
-    .eq("claimed_by", user.id)
-    .maybeSingle();
+  const [{ data: person }, { data: account }, { data: imdb }] = await Promise.all([
+    supabase.from("people").select("id, slug, name, bio, photo_url").eq("claimed_by", user.id).maybeSingle(),
+    supabase.from("filmmaker_accounts").select("id").eq("owner_id", user.id).maybeSingle(),
+    supabase.from("imdb_links").select("imdb_id, status").eq("user_id", user.id).maybeSingle(),
+  ]);
 
   return (
     <div className="mt-6 grid gap-4">
@@ -69,6 +70,44 @@ async function Body({ searchParams }: Pick<PageProps<"/settings/profile">, "sear
           <button className="btn-primary justify-self-start">Save</button>
         </form>
       )}
+      {person || account ? (
+        <form action={saveImdb} className="card grid gap-4">
+          <div>
+            <h2 className="font-display text-2xl">Connect IMDb</h2>
+            <p className="text-sm text-muted">
+              Optional. Your public page links to your IMDb page, and we check that it&apos;s you. Until then it says
+              &ldquo;Not verified&rdquo;.
+            </p>
+          </div>
+          <div className="grid gap-1">
+            <label htmlFor="imdb" className="label">
+              IMDb page
+            </label>
+            <input
+              key={imdb?.imdb_id}
+              id="imdb"
+              name="imdb"
+              defaultValue={imdb ? imdbUrl(imdb.imdb_id) : ""}
+              placeholder="https://www.imdb.com/name/nm0000001"
+              inputMode="url"
+              maxLength={300}
+              aria-describedby={imdb_error ? "imdb-error" : undefined}
+              className="field"
+            />
+            {imdb_error ? (
+              <p id="imdb-error" className="text-sm text-bad">
+                {String(imdb_error)}
+              </p>
+            ) : null}
+            {imdb ? (
+              <p className={`text-sm ${imdb.status === "verified" ? "text-ok" : "text-muted"}`}>
+                {imdb.status === "verified" ? "✓ Verified" : "Connected. We're checking that it's you."} Clear the box and save to remove it.
+              </p>
+            ) : null}
+          </div>
+          <button className="btn-primary justify-self-start">Save IMDb</button>
+        </form>
+      ) : null}
     </div>
   );
 }

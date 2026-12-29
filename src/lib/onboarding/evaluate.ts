@@ -1,5 +1,6 @@
 import "server-only";
 import { payments } from "@/lib/payments";
+import { imdbUrl } from "@/lib/imdb";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { extractLinks, namesMatch, scoreAccount } from "@/lib/vetting/account";
 
@@ -35,10 +36,11 @@ export async function evaluateAccount(accountId: string): Promise<void> {
 
   const { data: owner } = await db.auth.admin.getUserById(acct.owner_id);
   const email = owner.user?.email ?? null;
+  const { data: imdb } = await db.from("imdb_links").select("imdb_id").eq("user_id", acct.owner_id).maybeSingle();
   const scored = scoreAccount({
     identityVerified: true,
     nameMatches: namesMatch(acct.legal_name, verifiedName),
-    pastWorkLinks: extractLinks(acct.past_work),
+    pastWorkLinks: [...extractLinks(acct.past_work), ...(imdb ? [imdbUrl(imdb.imdb_id)] : [])],
     website: acct.website,
     email,
     payoutsReady,

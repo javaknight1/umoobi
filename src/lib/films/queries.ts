@@ -163,10 +163,13 @@ export async function getPerson(slug: string) {
     .select("role, film_id")
     .eq("person_id", person.id);
   const ids = [...new Set((credits ?? []).map((c) => c.film_id))];
-  const films = await getFilmCards(ids);
+  const [films, { data: imdb }] = await Promise.all([
+    getFilmCards(ids),
+    supabase.rpc("imdb_for_person", { p_person: person.id }).maybeSingle(),
+  ]);
   const roles = new Map<string, string[]>();
   for (const c of credits ?? []) roles.set(c.film_id, [...(roles.get(c.film_id) ?? []), c.role]);
-  return { person, films: films.map((f) => ({ film: f, roles: roles.get(f.id) ?? [] })) };
+  return { person, imdb, films: films.map((f) => ({ film: f, roles: roles.get(f.id) ?? [] })) };
 }
 
 export async function getFilmmakerPage(slug: string) {
@@ -178,6 +181,9 @@ export async function getFilmmakerPage(slug: string) {
     .eq("status", "approved")
     .maybeSingle();
   if (!account) return null;
-  const films = await listFilms({ accountId: account.id, limit: 50 });
-  return { account, films };
+  const [films, { data: imdb }] = await Promise.all([
+    listFilms({ accountId: account.id, limit: 50 }),
+    supabase.rpc("imdb_for_account", { p_account: account.id }).maybeSingle(),
+  ]);
+  return { account, imdb, films };
 }
