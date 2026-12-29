@@ -44,7 +44,7 @@ jobs:
           version: 2.75.0  # pinned to the local CLI; newer CLIs renamed [inbucket]
       - run: supabase start -x studio,edge-runtime,logflare,vector,supavisor,imgproxy
       - run: pnpm install --frozen-lockfile
-      - run: ./scripts/env-local.sh
+      - run: pnpm env:local
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
       - uses: actions/upload-artifact@v4

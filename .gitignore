@@ -48,3 +48,6 @@ next-env.d.ts
 
 # Agent worktrees
 /.claude/worktrees/
+
+# npm run local
+/logs/

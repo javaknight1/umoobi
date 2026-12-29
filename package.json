@@ -12,7 +12,8 @@
     "test:db": "supabase test db",
     "e2e": "playwright test",
     "db:types": "supabase gen types typescript --local > src/lib/supabase/database.types.ts",
-    "env:local": "./scripts/env-local.sh",
+    "local": "node scripts/local.mjs",
+    "env:local": "node scripts/env-local.mjs",
     "worker": "node scripts/worker.mjs",
     "load-test": "node scripts/load-test.mjs"
   },
@@ -41,6 +42,7 @@
     "autocannon": "^8.0.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.3",
+    "supabase": "2.75.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.0.5"
