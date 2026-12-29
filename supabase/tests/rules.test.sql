@@ -1,7 +1,7 @@
 -- Business rules enforced in Postgres: pricing, free footage, caps, splits, publishing, money.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(43);
 
 -- Start from an empty database (seed data is restored by the rollback).
 truncate auth.users, public.waitlist_signups, public.shelves, public.jobs, public.webhook_events cascade;
@@ -18,6 +18,8 @@ select throws_ok(
 
 insert into public.filmmaker_accounts (id, owner_id, display_name, slug, status) values
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Low Tide Pictures', 'low-tide', 'approved');
+-- These fixtures test the yearly caps (D13), not the alpha tier (D71).
+update public.filmmaker_accounts set tier = 'new';
 
 insert into public.films (id, account_id, slug, title, runtime_seconds) values
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'salt-and-static', 'Salt & Static', 5640),
@@ -74,6 +76,25 @@ update public.filmmaker_accounts set tier = 'established' where id = '10000000-0
 select lives_ok($$ insert into public.films (account_id, slug, title, runtime_seconds) values
   ('10000000-0000-0000-0000-000000000001', 'feature-five', 'Feature Five', 3000) $$, 'established accounts get 12 features');
 update public.filmmaker_accounts set tier = 'new' where id = '10000000-0000-0000-0000-000000000001';
+
+-- ─── Alpha tier (D71) ───────────────────────────────────────────────────────
+insert into public.filmmaker_accounts (id, owner_id, display_name, slug, status) values
+  ('10000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000b', 'Jordan Films', 'jordan-films', 'approved');
+select is((select tier from public.filmmaker_accounts where id = '10000000-0000-0000-0000-0000000000a1'), 'alpha',
+  'accounts created now start on the alpha tier');
+select is(public.cap_for('alpha', 'feature'), 1, 'alpha cap is 1');
+select lives_ok($$ insert into public.films (id, account_id, slug, title, runtime_seconds) values
+  ('20000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000a1', 'alpha-one', 'Alpha One', 3000) $$,
+  'an alpha account can add its first film');
+select throws_ok($$ insert into public.films (account_id, slug, title, runtime_seconds) values
+  ('10000000-0000-0000-0000-0000000000a1', 'alpha-short', 'Alpha Short', 600) $$,
+  '23514', 'Upload limit reached: 1 film in total on the alpha tier', 'a second film of any length is refused');
+select lives_ok($$ update public.films set runtime_seconds = 600 where id = '20000000-0000-0000-0000-0000000000a1' $$,
+  'the alpha film can change length');
+update public.films set status = 'rejected' where id = '20000000-0000-0000-0000-0000000000a1';
+select lives_ok($$ insert into public.films (account_id, slug, title, runtime_seconds) values
+  ('10000000-0000-0000-0000-0000000000a1', 'alpha-retry', 'Alpha Retry', 3000) $$,
+  'a rejected film does not count');
 
 -- ─── Revenue shares (D15) ───────────────────────────────────────────────────
 insert into public.people (id, slug, name) values

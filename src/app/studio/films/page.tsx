@@ -32,7 +32,8 @@ async function FilmList() {
   const { account } = await requireFilmmaker("/studio/films");
   const supabase = await createClient();
   const year = new Date().getFullYear();
-  const [{ data: films }, { data: features }, { data: shorts }, { data: featureCap }, { data: shortCap }] = await Promise.all([
+  const alpha = account.tier === "alpha";
+  const [{ data: films }, { data: features }, { data: shorts }, { data: featureCap }, { data: shortCap }, { data: total }] = await Promise.all([
     supabase
       .from("films")
       .select("id, slug, title, status, runtime_seconds, created_at, ai_generated, poster_url")
@@ -42,14 +43,21 @@ async function FilmList() {
     supabase.rpc("my_films_used", { a: account.id, yr: year, kind: "short" }),
     supabase.rpc("cap_for", { tier: account.tier, kind: "feature" }),
     supabase.rpc("cap_for", { tier: account.tier, kind: "short" }),
+    supabase.rpc("my_films_total", { a: account.id }),
   ]);
 
   return (
     <>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Cap label={`Features in ${year}`} used={features ?? 0} cap={featureCap ?? null} />
-        <Cap label={`Shorts in ${year}`} used={shorts ?? 0} cap={shortCap ?? null} />
-      </div>
+      {alpha ? (
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Cap label="Films on your alpha account" used={total ?? 0} cap={1} />
+        </div>
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Cap label={`Features in ${year}`} used={features ?? 0} cap={featureCap ?? null} />
+          <Cap label={`Shorts in ${year}`} used={shorts ?? 0} cap={shortCap ?? null} />
+        </div>
+      )}
       {films?.length ? (
         <ul className="card grid p-0">
           {films.map((f) => (
@@ -77,7 +85,7 @@ async function FilmList() {
   );
 }
 
-/** Yearly cap with a progress bar (D13), as in mockup 03's "Your yearly limit". */
+/** Upload cap with a progress bar (yearly D13, or the alpha total D71), as in mockup 03's "Your yearly limit". */
 function Cap({ label, used, cap }: { label: string; used: number; cap: number | null }) {
   return (
     <div className="card grid gap-3">

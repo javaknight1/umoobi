@@ -35,6 +35,7 @@ export async function newFilmmaker(prefix = "fm") {
       identity_status: "verified",
       payouts_enabled: true,
       approved_at: new Date().toISOString(),
+      tier: "new",
     })
     .select("id")
     .single();

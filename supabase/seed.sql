@@ -26,12 +26,12 @@ update public.profiles set roles = array['viewer', 'filmmaker'] where id in ('a0
 update public.profiles set roles = array['viewer', 'staff'] where id = 'a0000000-0000-0000-0000-000000000004';
 
 insert into public.filmmaker_accounts (id, owner_id, display_name, slug, legal_name, website, past_work, status, vetting_score,
-  stripe_account_id, identity_status, payouts_enabled, approved_at) values
+  stripe_account_id, identity_status, payouts_enabled, approved_at, tier) values
   ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'Low Tide Pictures', 'low-tide-pictures',
    'Maya Okafor', 'https://lowtidepictures.example', 'https://www.imdb.com/name/nm0000001', 'approved', 96,
-   'acct_dev_lowtide', 'verified', true, now() - interval '120 days'),
+   'acct_dev_lowtide', 'verified', true, now() - interval '120 days', 'new'),
   ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000005', 'Rosa Diaz Films', 'rosa-diaz-films',
-   'Rosa Diaz', null, 'vimeo.com/rosadiaz', 'approved', 88, 'acct_dev_rosa', 'verified', true, now() - interval '40 days');
+   'Rosa Diaz', null, 'vimeo.com/rosadiaz', 'approved', 88, 'acct_dev_rosa', 'verified', true, now() - interval '40 days', 'new');
 
 -- Films -----------------------------------------------------------------------
 insert into public.films (id, account_id, slug, title, synopsis, genre, content_rating, release_year, runtime_seconds,

@@ -107,7 +107,8 @@ async function Uploads({ params }: Pick<PageProps<"/studio/films/[id]/uploads">,
   const { film, account } = await requireOwnFilm(id);
   const supabase = await createClient();
   const year = new Date().getFullYear();
-  const [{ data: assets }, { data: verification }, { data: features }, { data: shorts }, { data: featureCap }, { data: shortCap }] =
+  const alpha = account.tier === "alpha";
+  const [{ data: assets }, { data: verification }, { data: features }, { data: shorts }, { data: featureCap }, { data: shortCap }, { data: total }] =
     await Promise.all([
       supabase.from("film_assets").select("*").eq("film_id", id).order("created_at"),
       supabase.from("verifications").select("signals").eq("film_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
@@ -115,6 +116,7 @@ async function Uploads({ params }: Pick<PageProps<"/studio/films/[id]/uploads">,
       supabase.rpc("my_films_used", { a: account.id, yr: year, kind: "short" }),
       supabase.rpc("cap_for", { tier: account.tier, kind: "feature" }),
       supabase.rpc("cap_for", { tier: account.tier, kind: "short" }),
+      supabase.rpc("my_films_total", { a: account.id }),
     ]);
   const list = assets ?? [];
   const master = list.find((a) => a.kind === "master");
@@ -203,9 +205,19 @@ async function Uploads({ params }: Pick<PageProps<"/studio/films/[id]/uploads">,
             </dl>
           </section>
           <section className="card grid gap-3">
-            <h2 className="font-display text-xl">Your yearly limit</h2>
-            <Limit label="Feature films" used={features ?? 0} cap={featureCap ?? null} />
-            <Limit label="Shorts" used={shorts ?? 0} cap={shortCap ?? null} />
+            {alpha ? (
+              <>
+                <h2 className="font-display text-xl">Your alpha limit</h2>
+                <Limit label="Films" used={total ?? 0} cap={1} />
+                <p className="text-sm text-muted">Alpha accounts can upload 1 film. Trailers, clips and subtitles don&apos;t count.</p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-display text-xl">Your yearly limit</h2>
+                <Limit label="Feature films" used={features ?? 0} cap={featureCap ?? null} />
+                <Limit label="Shorts" used={shorts ?? 0} cap={shortCap ?? null} />
+              </>
+            )}
           </section>
         </aside>
       </div>

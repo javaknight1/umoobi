@@ -56,6 +56,8 @@ async function Wizard() {
   const supabase = await createClient();
   const { data: account } = await supabase.from("filmmaker_accounts").select("*").eq("owner_id", user.id).maybeSingle();
   const decided = account && account.status !== "applying";
+  // New accounts get the database's signup tier (alpha during the alpha and beta, D71).
+  const tier = account?.tier ?? (await supabase.rpc("signup_tier")).data ?? "new";
   if (!account && applicationsNeedInvite) {
     const { data: invited } = await supabase.rpc("has_beta_invite");
     if (!invited) {
@@ -130,18 +132,33 @@ async function Wizard() {
         <aside className="grid gap-6">
           {decided && account.vetting_score !== null ? <Confidence score={account.vetting_score} /> : null}
           <section className="card grid gap-3">
-            <h2 className="font-display text-xl">What you can publish this year</h2>
-            <dl className="grid">
-              <div className="flex justify-between border-b border-line py-3">
-                <dt>Feature films</dt>
-                <dd className="font-semibold">{account?.tier === "established" ? 12 : 3}</dd>
-              </div>
-              <div className="flex justify-between py-3">
-                <dt>Shorts (under 40 min)</dt>
-                <dd className="font-semibold">{account?.tier === "established" ? "Unlimited" : 12}</dd>
-              </div>
-            </dl>
-            <p className="text-sm text-muted">Limits rise to 12 features and unlimited shorts after 90 days, 10 sales and no strikes.</p>
+            {tier === "alpha" ? (
+              <>
+                <h2 className="font-display text-xl">What you can publish</h2>
+                <dl className="grid">
+                  <div className="flex justify-between py-3">
+                    <dt>Films (any length)</dt>
+                    <dd className="font-semibold">1</dd>
+                  </div>
+                </dl>
+                <p className="text-sm text-muted">Accounts created during the alpha can upload 1 film. Trailers, clips and subtitles don&apos;t count.</p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-display text-xl">What you can publish this year</h2>
+                <dl className="grid">
+                  <div className="flex justify-between border-b border-line py-3">
+                    <dt>Feature films</dt>
+                    <dd className="font-semibold">{tier === "established" ? 12 : 3}</dd>
+                  </div>
+                  <div className="flex justify-between py-3">
+                    <dt>Shorts (under 40 min)</dt>
+                    <dd className="font-semibold">{tier === "established" ? "Unlimited" : 12}</dd>
+                  </div>
+                </dl>
+                <p className="text-sm text-muted">Limits rise to 12 features and unlimited shorts after 90 days, 10 sales and no strikes.</p>
+              </>
+            )}
           </section>
         </aside>
       </main>
@@ -180,7 +197,7 @@ function Outcome({ status, name, tier, reasons }: { status: string; name: string
     return (
       <div className="grid gap-4">
         <h2 className="font-display text-4xl">You&apos;re approved, {name}.</h2>
-        <p className="text-muted">We checked everything automatically. Your yearly upload limits: {tier === "established" ? "12 features and unlimited shorts" : "3 features and 12 shorts"}.</p>
+        <p className="text-muted">We checked everything automatically. {tier === "alpha" ? "As an alpha filmmaker you can upload 1 film." : `Your yearly upload limits: ${tier === "established" ? "12 features and unlimited shorts" : "3 features and 12 shorts"}.`}</p>
         {reasons.length ? (
           <ul className="grid">
             {reasons.map((r) => (

@@ -20,7 +20,7 @@ const FEATURE_SECONDS = 2400; // D13: 40 minutes or more
 function friendly(message: string | undefined, fallback: string) {
   if (!message) return fallback;
   const rule = message.match(
-    /(Yearly limit reached[^.]*|Free is only allowed[^.]*|The lowest paid price[^.]*|A film can have at most[^.]*|(Trailers|Clips) can be at most[^.]*|Free trailers and clips[^.]*|Cannot publish:.*)/,
+    /(Yearly limit reached[^.]*|Upload limit reached[^.]*|Free is only allowed[^.]*|The lowest paid price[^.]*|A film can have at most[^.]*|(Trailers|Clips) can be at most[^.]*|Free trailers and clips[^.]*|Cannot publish:.*)/,
   );
   return rule ? rule[0].replace(/^Cannot publish: /, "") : fallback;
 }

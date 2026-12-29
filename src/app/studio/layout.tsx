@@ -44,7 +44,7 @@ async function StudioUser() {
   return (
     <UserChip
       name={user.displayName ?? account?.display_name ?? user.email ?? "Filmmaker"}
-      role={account ? `${account.tier === "established" ? "Established" : "New"} filmmaker · ${account.display_name}` : "Filmmaker"}
+      role={account ? `${account.tier === "established" ? "Established" : account.tier === "alpha" ? "Alpha" : "New"} filmmaker · ${account.display_name}` : "Filmmaker"}
     />
   );
 }

@@ -29,7 +29,7 @@ export default function TermsPage() {
         <li>Prices start at $0.99. Films can be free only if they run under 5 minutes. Free trailers and clips are limited to 15% of the runtime.</li>
         <li>No sexually explicit content. Films that use AI-generated imagery must be declared and are labeled; undeclared AI is removed with a strike. See the <Link href="/legal/ai-policy">AI policy</Link>.</li>
         <li>You can remove a film at any time. Purchases from the last 30 days are refunded from your share.</li>
-        <li>Uploads are limited each calendar year: 3 features and 12 shorts for new accounts, 12 features and unlimited shorts for established ones.</li>
+        <li>Uploads are limited each calendar year: 3 features and 12 shorts for new accounts, 12 features and unlimited shorts for established ones. Accounts created during the alpha and closed beta can upload 1 film in total.</li>
       </ul>
       <h2>Copyright</h2>
       <p>

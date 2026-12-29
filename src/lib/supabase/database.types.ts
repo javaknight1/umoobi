@@ -1522,6 +1522,7 @@ export type Database = {
           count: number
         }[]
       }
+      films_total: { Args: { a: string }; Returns: number }
       films_used: {
         Args: { a: string; kind: string; yr: number }
         Returns: number
@@ -1541,6 +1542,7 @@ export type Database = {
         Args: { a: string; on_date?: string }
         Returns: number
       }
+      my_films_total: { Args: { a: string }; Returns: number }
       my_films_used: {
         Args: { a: string; kind: string; yr: number }
         Returns: number
@@ -1617,6 +1619,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      signup_tier: { Args: never; Returns: string }
       staff_account_balances: {
         Args: never
         Returns: {

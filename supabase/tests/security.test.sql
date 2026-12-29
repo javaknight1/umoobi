@@ -8,6 +8,8 @@ insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a
   ('00000000-0000-0000-0000-00000000000b', 'sam@umoobi.test');
 insert into public.filmmaker_accounts (id, owner_id, display_name, slug, status) values
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Low Tide', 'low-tide', 'approved');
+-- These fixtures test the yearly caps (D13), not the alpha tier (D71).
+update public.filmmaker_accounts set tier = 'new';
 
 select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000b', 'role', 'authenticated')::text, true);
 set local role authenticated;

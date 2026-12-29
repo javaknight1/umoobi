@@ -21,7 +21,8 @@ test("a filmmaker applies, passes the ID check, sets up payouts and is approved"
   await page.getByRole("button", { name: "Finish payout setup" }).click();
 
   await expect(page.getByRole("heading", { name: /You're approved, Low Tide Pictures/ })).toBeVisible();
-  await expect(page.getByText("3 features and 12 shorts")).toBeVisible();
+  // Accounts created during the alpha and beta are on the alpha tier (D71).
+  await expect(page.getByText("As an alpha filmmaker you can upload 1 film.")).toBeVisible();
 
   const { data: profile } = await admin.from("profiles").select("roles").eq("id", user.id).single();
   expect(profile?.roles).toContain("filmmaker");

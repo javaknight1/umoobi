@@ -19,6 +19,8 @@ insert into public.waitlist_signups (email, role) values ('fan@umoobi.test', 'vi
 
 insert into public.filmmaker_accounts (id, owner_id, display_name, slug, status) values
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Low Tide Pictures', 'low-tide', 'approved');
+-- These fixtures test the yearly caps (D13), not the alpha tier (D71).
+update public.filmmaker_accounts set tier = 'new';
 insert into public.films (id, account_id, slug, title, runtime_seconds, status, vetting_score, published_at) values
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'salt-and-static', 'Salt & Static', 5640, 'published', 97, now()),
   ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'draft-film', 'Draft Film', 3000, 'draft', null, null);
