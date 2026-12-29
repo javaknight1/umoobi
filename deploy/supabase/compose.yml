@@ -1,0 +1,283 @@
+# Self-hosted Supabase for the alpha on frodo, trimmed from Supabase's official docker setup
+# (github.com/supabase/supabase, docker/, tag self-hosted/v0.8.7). volumes/ holds that release's files unchanged.
+# volumes/db/privileges.sql is deliberately NOT mounted: it stops default grants to anon/authenticated, but our
+# migrations rely on them, exactly as `supabase start` (local dev, CI) and our cloud project behave.
+#
+# Kept: Postgres, Auth, PostgREST, Storage (file backend + S3 endpoint), Envoy gateway, nightly backups.
+# Dropped (Umoobi doesn't use them): Studio, postgres-meta, Realtime, edge functions, imgproxy, Supavisor, analytics.
+#
+# Everything binds to 127.0.0.1: the gateway is published through the Cloudflare Tunnel, Postgres is reached
+# over SSH (migrations, backups). Data lives in ${UMOOBI_DATA_DIR}; moving to Supabase cloud: docs/DEPLOY.md.
+# Interpolation values come from .env (written by the deploy workflow: config.env + secrets + URLs).
+name: umoobi-supabase
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  api-gw:
+    image: envoyproxy/envoy:v1.39.6
+    restart: unless-stopped
+    networks:
+      default:
+        aliases: [envoy, kong]
+    dns_opt: [ndots:1]
+    dns_search: .
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    ports:
+      - "127.0.0.1:${SUPABASE_HOST_PORT:-54321}:8000/tcp"
+    volumes:
+      - ./volumes/api/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - ./volumes/api/envoy/cds.yaml:/etc/envoy/cds.yaml:ro
+      - ./volumes/api/envoy/lds.template.yaml:/etc/envoy/lds.template.yaml:ro
+      - ./volumes/api/envoy/docker-entrypoint.sh:/docker-entrypoint.sh:ro
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      SUPABASE_PUBLISHABLE_KEY: ""
+      SUPABASE_SECRET_KEY: ""
+      ANON_KEY_ASYMMETRIC: ""
+      SERVICE_ROLE_KEY_ASYMMETRIC: ""
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      DASHBOARD_USERNAME: supabase
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD}
+    entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
+    depends_on:
+      auth: { condition: service_healthy }
+      rest: { condition: service_healthy }
+      storage: { condition: service_healthy }
+    mem_limit: 128m
+    logging: *logging
+
+  auth:
+    image: supabase/gotrue:v2.200.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_DB_MAX_POOL_SIZE: 10
+      GOTRUE_DB_MAX_IDLE_POOL_SIZE: 10
+      GOTRUE_DB_CONN_MAX_IDLE_TIME: 1s
+      GOTRUE_SITE_URL: ${SITE_URL}
+      GOTRUE_URI_ALLOW_LIST: ${SITE_URL}/auth/callback
+      GOTRUE_DISABLE_SIGNUP: "false" # the app gates sign-up itself (waitlist / beta invites, D68, D69)
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
+      # Mirrors supabase/config.toml [auth]: email (magic link) sign-in, no confirmation step, TOTP MFA.
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
+      GOTRUE_MFA_MAX_ENROLLED_FACTORS: 10
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: 10
+      GOTRUE_MAILER_OTP_EXP: 3600
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: 100
+      GOTRUE_SMTP_MAX_FREQUENCY: 1s
+      # SMTP = Resend (user "resend", password = a Resend API key).
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL}
+      GOTRUE_SMTP_HOST: ${SMTP_HOST:-smtp.resend.com}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT:-465}
+      GOTRUE_SMTP_USER: ${SMTP_USER:-resend}
+      GOTRUE_SMTP_PASS: ${SMTP_PASS}
+      GOTRUE_SMTP_SENDER_NAME: ${SMTP_SENDER_NAME:-Umoobi}
+      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+    mem_limit: 256m
+    logging: *logging
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "postgrest", "--ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,graphql_public
+      PGRST_DB_MAX_ROWS: 1000
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_ADMIN_SERVER_HOST: localhost
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY:-3600}
+    command: ["postgrest"]
+    mem_limit: 256m
+    logging: *logging
+
+  storage:
+    image: supabase/storage-api:v1.112.8
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      rest: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://storage:5000/status"]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY}
+      AUTH_JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      STORAGE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+      FILE_SIZE_LIMIT: 52428800
+      UPLOAD_SIGNED_URL_EXPIRATION_TIME: 7200
+      # Files on disk now; Supabase cloud (or any S3) later. The S3 endpoint (/storage/v1/s3) is what rclone
+      # copies from when moving.
+      STORAGE_BACKEND: file
+      GLOBAL_S3_BUCKET: stub
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+      S3_PROTOCOL_ACCESS_KEY_ID: ${S3_PROTOCOL_ACCESS_KEY_ID}
+      S3_PROTOCOL_ACCESS_KEY_SECRET: ${S3_PROTOCOL_ACCESS_KEY_SECRET}
+    volumes:
+      - ${UMOOBI_DATA_DIR:?set UMOOBI_DATA_DIR}/storage:/var/lib/storage
+    mem_limit: 384m
+    logging: *logging
+
+  # One-shot: a self-signed TLS certificate for Postgres on first start (the Supabase CLI requires TLS for
+  # `db push`). Uses the Envoy image because it ships openssl.
+  db-tls:
+    image: envoyproxy/envoy:v1.39.6
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        cd /tls
+        if [ ! -s server.key ]; then
+          openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=umoobi-db \
+            -keyout server.key -out server.crt 2>/dev/null
+          echo "db-tls: created certificate"
+        fi
+        chown 100:101 server.key server.crt && chmod 600 server.key && chmod 644 server.crt
+    volumes:
+      - ${UMOOBI_DATA_DIR}/db-tls:/tls
+    restart: "no"
+
+  db:
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    depends_on:
+      db-tls: { condition: service_completed_successfully }
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432" # localhost only: migrations and backups go over SSH
+    volumes:
+      - ./volumes/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:ro
+      - ./volumes/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:ro
+      - ./volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      - ./volumes/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
+      - ./volumes/db/_supabase.sql:/docker-entrypoint-initdb.d/migrations/97-_supabase.sql:ro
+      - ./volumes/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:ro
+      - ./volumes/db/pooler.sql:/docker-entrypoint-initdb.d/migrations/99-pooler.sql:ro
+      - ${UMOOBI_DATA_DIR}/db:/var/lib/postgresql/data
+      - ${UMOOBI_DATA_DIR}/db-tls:/etc/postgresql-tls:ro
+      - db-config:/etc/postgresql-custom # pgsodium key + custom conf; seeded from the image on first start
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5432
+      POSTGRES_PORT: 5432
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      JWT_EXP: ${JWT_EXPIRY:-3600}
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=fatal
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql-tls/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql-tls/server.key
+    shm_size: 256m
+    mem_limit: 1g
+    logging: *logging
+
+  # Nightly at BACKUP_AT_UTC: pg_dump of the whole database + a tarball of storage files into ${BACKUP_DIR},
+  # keeping BACKUP_KEEP_DAYS days. Restore notes in docs/DEPLOY.md.
+  backup:
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -u
+        echo "backup: daily at $${BACKUP_AT_UTC} UTC -> /backups (keep $${BACKUP_KEEP_DAYS} days)"
+        while true; do
+          if [ "$$(date -u +%H:%M)" = "$${BACKUP_AT_UTC}" ]; then
+            ts=$$(date -u +%Y%m%dT%H%MZ)
+            pg_dump -h db -U supabase_admin -d postgres -Fc -f /backups/db-$$ts.dump \
+              && tar -czf /backups/storage-$$ts.tgz -C /storage . \
+              && echo "backup: $$ts ok" || echo "backup: $$ts FAILED"
+            find /backups -name 'db-*.dump' -o -name 'storage-*.tgz' | while read -r f; do
+              [ $$(( ($$(date +%s) - $$(stat -c %Y "$$f")) / 86400 )) -ge $${BACKUP_KEEP_DAYS} ] && rm -f "$$f"
+            done
+            sleep 61
+          fi
+          sleep 20
+        done
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_AT_UTC: ${BACKUP_AT_UTC:-10:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ${UMOOBI_DATA_DIR}/storage:/storage:ro
+      - ${BACKUP_DIR:?set BACKUP_DIR}:/backups
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "db", "-U", "postgres"]
+      interval: 60s
+    mem_limit: 256m
+    logging: *logging
+
+volumes:
+  # A named volume (so Docker seeds it from the image) stored inside UMOOBI_DATA_DIR (so it moves and backs up
+  # with the data). The folder must exist before the first start; the deploy workflow creates it.
+  db-config:
+    driver: local
+    driver_opts: { type: none, o: bind, device: "${UMOOBI_DATA_DIR}/db-config" }

@@ -24,6 +24,7 @@ const WAITLIST_PATHS = [
   "/api/cron",
   "/api/dev/outbox",
   "/robots.txt",
+  "/version",
   "/opengraph-image",
   "/sitemap.xml",
 ];

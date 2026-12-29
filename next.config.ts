@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
     ];
   },
   /* config options here */
+  // Self-contained server in .next/standalone for the Docker image (docs/DEPLOY.md).
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

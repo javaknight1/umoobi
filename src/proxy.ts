@@ -8,6 +8,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Skip static files, images, webhooks and the worker (they authenticate themselves).
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|api/webhooks|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|vtt)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|api/webhooks|api/cron|version$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|vtt)$).*)",
   ],
 };

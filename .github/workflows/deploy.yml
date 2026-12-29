@@ -1,0 +1,244 @@
+# Release: push a vX.Y.Z tag → build → deploy → GitHub Release (RELEASING.md). Plain pushes to main only run CI.
+# The deploy step runs only when the repo variable DEPLOY_ENABLED is 'true'; without it a release still builds
+# the image and publishes the GitHub Release.
+# Host-agnostic: everything about *where* it runs lives in the GitHub Environment named by DEPLOY_ENVIRONMENT
+# (default "alpha"), so moving off frodo means changing those values, not this file. Setup: docs/DEPLOY.md.
+#
+# One commit, one image, three tags: vX.Y.Z, <env>-<sha> and <env> (moving pointer to what's live).
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Rollback/redeploy: an existing image tag (v0.1.0 or alpha-<sha>); skips build and release notes"
+        required: true
+
+concurrency:
+  group: deploy-${{ vars.DEPLOY_ENVIRONMENT || 'alpha' }}
+  cancel-in-progress: false # never abort a half-finished deploy
+
+permissions:
+  contents: write # publish the GitHub Release
+  packages: write # push to ghcr.io
+  actions: read # check CI passed on the tagged commit
+
+env:
+  ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT || 'alpha' }}
+  SHA: ${{ github.sha }}
+
+jobs:
+  gate:
+    # A manual rollback/redeploy only makes sense when deploys are on.
+    if: github.event_name == 'push' || vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version_tag: ${{ steps.meta.outputs.version_tag }}
+      build: ${{ steps.meta.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with: { fetch-depth: 0 }
+      - name: Tag must match package.json, sit on main, and have passed CI
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          file="v$(node -p "require('./package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$file" ] || {
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json ($file). Run scripts/bump-version.sh, commit, then tag."; exit 1; }
+          git merge-base --is-ancestor "$SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME ($SHA) is not on main. Tag a commit that's been pushed to main."; exit 1; }
+          # CI runs on the push to main; give it up to 30 minutes to finish.
+          for _ in $(seq 60); do
+            c=$(gh run list --workflow ci.yml --commit "$SHA" --event push --json status,conclusion \
+                  --jq 'map(select(.status=="completed")) | .[0].conclusion // ""')
+            [ "$c" = success ] && { echo "CI passed on $SHA"; exit 0; }
+            [ -n "$c" ] && { echo "::error::CI on $SHA concluded '$c'"; exit 1; }
+            sleep 30
+          done
+          echo "::error::no finished CI run for $SHA after 30 minutes"; exit 1
+      - id: meta
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          if [ -n "$IMAGE_TAG" ]; then
+            echo "tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"; echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${ENVIRONMENT}-${SHA::7}" >> "$GITHUB_OUTPUT"; echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "version_tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    environment: ${{ vars.DEPLOY_ENVIRONMENT || 'alpha' }}
+    strategy:
+      matrix:
+        include: # native runners for both architectures, so any host (Pi or x86 VM/PaaS) can run the image
+          - { platform: linux/amd64, runner: ubuntu-latest }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.SHA }}" }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          # NEXT_PUBLIC_* are inlined at build time: Environment variables, not secrets (they're public anyway).
+          build-args: |
+            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
+            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+            NEXT_PUBLIC_LAUNCH_STAGE=${{ vars.NEXT_PUBLIC_LAUNCH_STAGE }}
+            GIT_SHA=${{ env.SHA }}
+          outputs: type=image,name=${{ needs.gate.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+      - run: |
+          mkdir -p /tmp/digests
+          d="${{ steps.build.outputs.digest }}"; touch "/tmp/digests/${d#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  manifest:
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "digest-*", merge-multiple: true, path: /tmp/digests }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - working-directory: /tmp/digests
+        run: |
+          img="${{ needs.gate.outputs.image }}"
+          docker buildx imagetools create -t "$img:${{ needs.gate.outputs.tag }}" \
+            -t "$img:${{ needs.gate.outputs.version_tag }}" -t "$img:${ENVIRONMENT}" \
+            $(printf "$img@sha256:%s " *)
+
+  deploy:
+    needs: [gate, manifest]
+    # Repo variable DEPLOY_ENABLED=true turns deploys on.
+    if: always() && vars.DEPLOY_ENABLED == 'true' && needs.gate.result == 'success' && (needs.gate.outputs.build == 'false' || needs.manifest.result == 'success')
+    environment:
+      name: ${{ vars.DEPLOY_ENVIRONMENT || 'alpha' }}
+      url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ needs.gate.outputs.image }}:${{ needs.gate.outputs.tag }}
+      HOST: ${{ vars.DEPLOY_HOST }}
+      USER_: ${{ vars.DEPLOY_USER }}
+      DIR: ${{ vars.DEPLOY_PATH || '~/umoobi' }}
+      PORT_: ${{ vars.DEPLOY_PORT || '3100' }}
+      SELF_HOSTED_SUPABASE: ${{ vars.SELF_HOSTED_SUPABASE }}
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.SHA }}", sparse-checkout: "deploy\nsupabase" }
+      # Optional: join the tailnet when the host is only reachable over Tailscale (frodo).
+      - if: env.TS_OAUTH_CLIENT_ID != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: SSH setup
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf 'Host target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking yes\n' "$HOST" "$USER_" > ~/.ssh/config
+
+      # --- Self-hosted Supabase (alpha on frodo). Set SELF_HOSTED_SUPABASE=false once on Supabase cloud. ---
+      - name: Supabase stack
+        if: env.SELF_HOSTED_SUPABASE == 'true'
+        env:
+          SUPABASE_ENV_FILE: ${{ secrets.SUPABASE_ENV_FILE }}
+          DATA: ${{ vars.UMOOBI_DATA_DIR }}
+          BACKUPS: ${{ vars.BACKUP_DIR }}
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          SUPABASE_PUBLIC_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+        run: |
+          [ -n "$DATA" ] && [ -n "$BACKUPS" ] || { echo "set UMOOBI_DATA_DIR and BACKUP_DIR"; exit 1; }
+          ssh target "mkdir -p $DIR/supabase $DATA/db-config $DATA/db-tls $DATA/storage $BACKUPS"
+          tar -C deploy/supabase -cz . | ssh target "tar -C $DIR/supabase -xz"
+          { cat deploy/supabase/config.env; printf '%s\n' "$SUPABASE_ENV_FILE"
+            echo "SITE_URL=$SITE_URL"; echo "SUPABASE_PUBLIC_URL=$SUPABASE_PUBLIC_URL"
+            echo "UMOOBI_DATA_DIR=$DATA"; echo "BACKUP_DIR=$BACKUPS"; } | ssh target "umask 077 && cat > $DIR/supabase/.env"
+          ssh target "cd $DIR/supabase && docker compose up -d --wait --wait-timeout 300 --remove-orphans"
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.75.0 # pinned to the local CLI, like ci.yml
+      - name: Migrations
+        env:
+          SUPABASE_ENV_FILE: ${{ secrets.SUPABASE_ENV_FILE }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ "$SELF_HOSTED_SUPABASE" = true ]; then
+            # Postgres listens on the host's 127.0.0.1 only: reach it through an SSH tunnel.
+            pw=$(printf '%s\n' "$SUPABASE_ENV_FILE" | sed -n 's/^POSTGRES_PASSWORD=//p'); echo "::add-mask::$pw"
+            ssh -fN -o ExitOnForwardFailure=yes -L 15432:127.0.0.1:5432 target
+            SUPABASE_DB_URL="postgresql://postgres:$pw@127.0.0.1:15432/postgres"
+          fi
+          if [ -z "$SUPABASE_DB_URL" ]; then echo "No database configured: skipping migrations"; exit 0; fi
+          supabase db push --db-url "$SUPABASE_DB_URL" --yes
+
+      # --- App ---
+      - name: Upload compose file and env
+        env:
+          APP_ENV_FILE: ${{ secrets.APP_ENV_FILE }}
+        run: |
+          ssh target "mkdir -p $DIR"
+          scp deploy/compose.yml "target:$DIR/compose.yml"
+          # Runtime secrets come from one Environment secret (filled from Bitwarden); the host keeps no other copy.
+          { printf '%s\n' "$APP_ENV_FILE"; echo "UMOOBI_IMAGE=$IMAGE"; echo "UMOOBI_PORT=$PORT_"; } \
+            | ssh target "umask 077 && cat > $DIR/.env"
+      - name: Pull and start
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh target "docker login ghcr.io -u ${{ github.actor }} --password-stdin >/dev/null"
+          ssh target "cd $DIR && docker compose pull -q; s=\$?; docker logout ghcr.io >/dev/null; [ \$s -eq 0 ] \
+            && docker compose up -d --wait --wait-timeout 120 && docker image prune -f >/dev/null"
+      - name: Smoke test
+        run: |
+          ssh target "curl -fsS -o /dev/null http://127.0.0.1:$PORT_/robots.txt"
+          code=$(ssh target "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT_/api/cron/worker")
+          [ "$code" = 401 ] || { echo "cron route answered $code without the secret (want 401)"; exit 1; }
+          live=$(ssh target "curl -fsS http://127.0.0.1:$PORT_/version"); echo "live: $live"
+          if [ "${{ needs.gate.outputs.build }}" = true ]; then
+            case "$live" in *"\"$SHA\""*) ;; *) echo "::error::/version is not serving $SHA"; exit 1 ;; esac
+          fi
+      - name: Point the <env> tag at what's live (rollbacks)
+        if: needs.gate.outputs.build == 'false'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          img="${{ needs.gate.outputs.image }}"
+          docker buildx imagetools create -t "$img:$ENVIRONMENT" "$img:${{ needs.gate.outputs.tag }}"
+
+  release:
+    # The changelog: GitHub Release notes from commit subjects since the previous tag (scripts/gh-release.sh).
+    # After a successful deploy, or straight after the build when deploys are off.
+    needs: [gate, manifest, deploy]
+    if: always() && github.event_name == 'push' && needs.manifest.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: bash scripts/gh-release.sh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

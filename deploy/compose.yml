@@ -1,0 +1,32 @@
+# Runs Umoobi on any Docker host (frodo today). The deploy workflow copies this file and a .env next to it,
+# then runs `docker compose pull && docker compose up -d --wait`. Put a reverse proxy or tunnel in front of
+# 127.0.0.1:${UMOOBI_PORT}. Manual run: UMOOBI_IMAGE=ghcr.io/javaknight1/umoobi:alpha docker compose up -d
+name: umoobi
+
+services:
+  app:
+    image: ${UMOOBI_IMAGE:?set UMOOBI_IMAGE}
+    env_file: .env
+    ports:
+      - "127.0.0.1:${UMOOBI_PORT:-3100}:3100"
+    restart: unless-stopped
+    mem_limit: 1g
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  cron:
+    image: ${UMOOBI_IMAGE:?set UMOOBI_IMAGE}
+    command: ["node", "scripts/cron.mjs"]
+    env_file: .env
+    environment:
+      CRON_TARGET_URL: http://app:3100
+    depends_on:
+      app: { condition: service_healthy }
+    healthcheck: # the image's check targets localhost; here the app is another container
+      test: ["CMD", "node", "-e", "fetch('http://app:3100/robots.txt').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 60s
+      start_period: 10s
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
