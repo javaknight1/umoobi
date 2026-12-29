@@ -19,6 +19,8 @@ test.describe("accessibility", () => {
     ["Vimeo guide", "/guides/leaving-vimeo-on-demand"],
     ["sign-in", "/sign-in"],
     ["license", "/legal/license"],
+    ["terms", "/legal/terms"],
+    ["content guidelines", "/legal/content-guidelines"],
     ["copyright notice", "/dmca"],
     ["film page", "/f/salt-and-static"],
     ["discover", "/discover"],

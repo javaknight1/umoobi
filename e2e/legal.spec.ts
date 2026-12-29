@@ -25,6 +25,20 @@ test("the license page says buying is a license, not ownership", async ({ page }
   await expect(page.getByText("Buying a film on Umoobi gets you a license to watch it, not ownership of it.")).toBeVisible();
 });
 
+test("the terms link to the content guidelines and name the governing law", async ({ page }) => {
+  await page.goto("/legal/terms");
+  await expect(page.getByText(/Maryland law governs these terms/)).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "content guidelines" }).first().click();
+  await expect(page.getByRole("heading", { name: "Content guidelines", level: 1 })).toBeVisible();
+});
+
+test("a new member sees the terms before creating an account", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(uniqueEmail("terms"));
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(page.getByText(/By creating an account you agree to the/)).toBeVisible();
+});
+
 test("a buyer shares identity with one filmmaker and withdraws it", async ({ page }) => {
   // A fresh buyer with one paid purchase of Night Shift (Rosa Diaz Films), so parallel runs don't collide.
   const user = await signInAs(page, uniqueEmail("buyer"), { next: "/settings/sharing" });

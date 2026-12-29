@@ -67,6 +67,7 @@ export function ViewerFooter() {
           <Link href="/legal/privacy" className="hover:text-fg">Privacy</Link>
           <Link href="/legal/license" className="hover:text-fg">License</Link>
           <Link href="/legal/ai-policy" className="hover:text-fg">AI policy</Link>
+          <Link href="/legal/content-guidelines" className="hover:text-fg">Content guidelines</Link>
           <Link href="/dmca" className="hover:text-fg">Copyright</Link>
         </nav>
       </div>

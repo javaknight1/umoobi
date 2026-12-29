@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { sendSignInLink, type SignInState } from "./actions";
 
@@ -59,6 +60,13 @@ export function SignInForm({ next }: { next: string }) {
       <button disabled={pending} className="btn-primary">
         {pending ? "Sending…" : askBirthYear ? "Create account and email me a link" : "Email me a sign-in link"}
       </button>
+      {askBirthYear ? (
+        <p className="text-sm text-muted">
+          By creating an account you agree to the{" "}
+          <Link href="/legal/terms" target="_blank" className="underline">terms of service</Link> and{" "}
+          <Link href="/legal/privacy" target="_blank" className="underline">privacy policy</Link>.
+        </p>
+      ) : null}
       <p aria-live="polite" className={`text-sm ${state.status === "error" ? "text-bad" : "text-muted"}`}>
         {state.status === "error" || askBirthYear ? state.message : ""}
       </p>

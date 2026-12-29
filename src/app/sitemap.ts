@@ -4,7 +4,7 @@ import { launchStage } from "@/lib/launch";
 import { siteUrl } from "@/lib/site";
 import { createPublicClient } from "@/lib/supabase/public";
 
-const STATIC = ["/", "/guides/leaving-vimeo-on-demand", "/legal/terms", "/legal/privacy", "/legal/license", "/legal/ai-policy", "/dmca"];
+const STATIC = ["/", "/guides/leaving-vimeo-on-demand", "/legal/terms", "/legal/privacy", "/legal/license", "/legal/ai-policy", "/legal/content-guidelines", "/dmca"];
 
 /** Public pages; after launch also every published film and every person page. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
